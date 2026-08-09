@@ -1,0 +1,197 @@
+<title>so over / so back</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115;
+    --panel: #171a21;
+    --text: #e8eaed;
+    --muted: #8b93a1;
+    --over: #e5484d;
+    --back: #30a46c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  .card {
+    background: var(--panel);
+    border-radius: 20px;
+    padding: 2.5rem 2rem 2rem;
+    width: min(92vw, 460px);
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+  }
+  h1 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    margin: 0 0 0.25rem;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 1.25rem;
+  }
+  .gauge-wrap { position: relative; }
+  .needle {
+    transform-origin: 150px 150px;
+    transition: transform 0.6s cubic-bezier(.34,1.56,.64,1);
+  }
+  .labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    margin-top: -0.5rem;
+    padding: 0 0.25rem;
+  }
+  .labels .over { color: var(--over); }
+  .labels .back { color: var(--back); }
+  .verdict {
+    font-size: 1.3rem;
+    font-weight: 700;
+    margin: 0.9rem 0 0.2rem;
+  }
+  .counts {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-bottom: 1.5rem;
+  }
+  .buttons {
+    display: flex;
+    gap: 0.75rem;
+  }
+  button {
+    flex: 1;
+    padding: 0.85rem 0.5rem;
+    border-radius: 12px;
+    border: 2px solid transparent;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.1s ease, opacity 0.2s ease;
+    color: white;
+  }
+  button:active { transform: scale(0.97); }
+  button.over-btn { background: var(--over); }
+  button.back-btn { background: var(--back); }
+  button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    transform: none;
+  }
+  button.picked { border-color: var(--text); }
+  .status {
+    margin-top: 0.9rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    min-height: 1em;
+  }
+</style>
+
+<div class="card">
+  <h1>Today's mood</h1>
+  <div class="sub">resets daily &middot; one vote per person</div>
+
+  <div class="gauge-wrap">
+    <svg viewBox="0 0 300 170" width="100%">
+      <defs>
+        <linearGradient id="arc" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#e5484d" />
+          <stop offset="50%" stop-color="#e5c53c" />
+          <stop offset="100%" stop-color="#30a46c" />
+        </linearGradient>
+      </defs>
+      <path d="M 20 150 A 130 130 0 0 1 280 150" fill="none"
+            stroke="url(#arc)" stroke-width="18" stroke-linecap="round" />
+      <g id="needle" class="needle">
+        <line x1="150" y1="150" x2="150" y2="34" stroke="var(--text, #e8eaed)" stroke-width="4" stroke-linecap="round" />
+        <circle cx="150" cy="150" r="9" fill="var(--text, #e8eaed)" />
+      </g>
+    </svg>
+  </div>
+  <div class="labels">
+    <span class="over">IT'S SO OVER</span>
+    <span class="back">WE'RE SO BACK</span>
+  </div>
+
+  <div class="verdict" id="verdict">&mdash;</div>
+  <div class="counts" id="counts">loading&hellip;</div>
+
+  <div class="buttons">
+    <button class="over-btn" id="overBtn">IT'S SO OVER</button>
+    <button class="back-btn" id="backBtn">WE'RE SO BACK</button>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<script>
+  const needle = document.getElementById('needle');
+  const verdict = document.getElementById('verdict');
+  const counts = document.getElementById('counts');
+  const overBtn = document.getElementById('overBtn');
+  const backBtn = document.getElementById('backBtn');
+  const statusEl = document.getElementById('status');
+
+  function render(state) {
+    const total = state.over + state.back;
+    const ratio = total === 0 ? 0.5 : state.back / total;
+    const angle = (ratio - 0.5) * 180;
+    needle.style.transform = `rotate(${angle}deg)`;
+
+    let label;
+    if (total === 0) label = "no votes yet";
+    else if (ratio > 0.6) label = "we're so back";
+    else if (ratio < 0.4) label = "it's so over";
+    else label = "it is what it is";
+    verdict.textContent = label;
+
+    counts.textContent = `${state.over} for "so over" · ${state.back} for "so back" · ${total} total`;
+
+    if (state.voted) {
+      overBtn.disabled = true;
+      backBtn.disabled = true;
+      const picked = localStorage.getItem('mood_choice');
+      if (picked === 'over') overBtn.classList.add('picked');
+      if (picked === 'back') backBtn.classList.add('picked');
+      statusEl.textContent = "you've already logged today's mood — come back tomorrow";
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+
+  async function load() {
+    const res = await fetch('/api/state');
+    render(await res.json());
+  }
+
+  async function vote(choice) {
+    overBtn.disabled = true;
+    backBtn.disabled = true;
+    const res = await fetch('/api/vote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ choice }),
+    });
+    const state = await res.json();
+    if (!state.error) localStorage.setItem('mood_choice', choice);
+    render(state);
+  }
+
+  overBtn.addEventListener('click', () => vote('over'));
+  backBtn.addEventListener('click', () => vote('back'));
+
+  load();
+  setInterval(load, 4000);
+</script>
