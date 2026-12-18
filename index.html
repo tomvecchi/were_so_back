@@ -2,173 +2,328 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: #0f1115;
-    --panel: #171a21;
-    --text: #e8eaed;
-    --muted: #8b93a1;
-    --over: #e5484d;
-    --back: #30a46c;
+    color-scheme: dark;
+    --text: #f2f4f8;
+    --muted: #9aa3b2;
+    --over: #ff3b5c;
+    --back: #2bdc8a;
+    --hue: 70;
+    --mood: hsl(var(--hue) 95% 58%);
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
-    min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg);
+    overflow: hidden;
+    background: #05060a;
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  .aurora {
+    position: fixed; inset: -20%;
+    z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(40% 35% at 30% 30%, hsl(var(--hue) 90% 50% / .35), transparent 70%),
+      radial-gradient(35% 40% at 70% 65%, hsl(calc(var(--hue) + 60) 90% 50% / .25), transparent 70%),
+      radial-gradient(30% 30% at 50% 90%, hsl(calc(var(--hue) - 50) 90% 50% / .25), transparent 70%);
+    /* no blur filter: the radial gradients are already soft, and a 40px blur on a
+       full-screen layer was re-rendered every time the mood hue changed */
+    animation: drift 18s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  @keyframes drift {
+    0% { transform: rotate(0deg) scale(1); }
+    100% { transform: rotate(25deg) scale(1.15); }
+  }
+  .stage { position: relative; z-index: 1; perspective: 900px; }
   .card {
-    background: var(--panel);
-    border-radius: 20px;
-    padding: 2.5rem 2rem 2rem;
-    width: min(92vw, 460px);
+    position: relative;
+    border-radius: 24px;
+    padding: 3rem 2.75rem 2.5rem;
+    /* as big as possible while still fitting the viewport height */
+    width: min(94vw, 760px, calc((100vh - 420px) * 1.75));
+    min-width: min(94vw, 420px);
     text-align: center;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+    /* Spinning rainbow border = an oversized conic gradient rotated with a GPU
+       transform (::before), covered by an inset opaque panel (::after).
+       Replaces backdrop-filter + an animated mask, which repainted every frame. */
+    overflow: hidden;
+    isolation: isolate;
+    box-shadow: 0 30px 80px rgba(0,0,0,.6);
+    will-change: transform;
   }
+  .card::before {
+    content: "";
+    position: absolute; left: 50%; top: 50%;
+    width: 150%; aspect-ratio: 1;
+    translate: -50% -50%;
+    z-index: -2;
+    background: conic-gradient(var(--over), #ffd23c, var(--back), #4cc9ff, #b46bff, var(--over));
+    animation: spin 6s linear infinite;
+    pointer-events: none;
+  }
+  .card::after {
+    content: "";
+    position: absolute; inset: 2px;
+    border-radius: 22px;
+    z-index: -1;
+    background: #0e1018;
+    pointer-events: none;
+  }
+  @keyframes spin { to { rotate: 360deg; } }
+
   h1 {
-    font-size: 1.1rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    margin: 0 0 0.25rem;
-    color: var(--muted);
-    text-transform: uppercase;
+    font-size: 1.5rem; font-weight: 800; letter-spacing: .25em;
+    margin: 0 0 .25rem; text-transform: uppercase;
   }
-  .sub {
-    font-size: 0.8rem;
-    color: var(--muted);
-    margin-bottom: 1.25rem;
-  }
-  .gauge-wrap { position: relative; }
+  .sub { font-size: .95rem; color: var(--muted); margin-bottom: 1rem; }
+
+  #gauge { touch-action: none; overflow: visible; }
   .needle {
     transform-origin: 150px 150px;
-    transition: transform 0.6s cubic-bezier(.34,1.56,.64,1);
+    transition: transform .6s cubic-bezier(.34,1.56,.64,1);
+    pointer-events: none; /* indicator only: input is the YOU marker */
   }
+  .scale { pointer-events: none; }
+  .scale line { stroke: rgba(255,255,255,.45); stroke-linecap: round; }
+  .scale text {
+    fill: rgba(255,255,255,.6);
+    font-size: 8.5px; font-weight: 700; letter-spacing: .03em;
+    text-anchor: middle; dominant-baseline: middle;
+    transition: fill .2s, font-size .2s;
+  }
+  .scale text.hot { fill: #fff; font-size: 10px; filter: drop-shadow(0 0 4px var(--mood)); }
+  /* static glow: animating opacity on a blurred SVG path re-rasterised the gauge every frame */
+  .arc-glow { filter: blur(8px); opacity: .55; }
+  #dash { animation: march 2s linear infinite; }
+  @keyframes march { to { stroke-dashoffset: -48; } }
+
   .labels {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    margin-top: -0.5rem;
-    padding: 0 0.25rem;
+    display: flex; justify-content: space-between;
+    font-size: .95rem; font-weight: 800; letter-spacing: .05em;
+    margin-top: -.4rem; padding: 0 .25rem;
   }
-  .labels .over { color: var(--over); }
-  .labels .back { color: var(--back); }
-  .verdict {
-    font-size: 1.3rem;
-    font-weight: 700;
-    margin: 0.9rem 0 0.2rem;
+  .labels .over { color: var(--over); text-shadow: 0 0 12px var(--over); }
+  .labels .back { color: var(--back); text-shadow: 0 0 12px var(--back); }
+
+  .readout {
+    font-size: 2.8rem; font-weight: 900; margin: 1.2rem 0 .2rem;
+    color: var(--mood);
+    text-shadow: 0 0 18px var(--mood), 0 0 40px var(--mood);
+    text-transform: uppercase; letter-spacing: .04em;
+    position: relative;
   }
-  .counts {
-    font-size: 0.78rem;
-    color: var(--muted);
-    margin-bottom: 1.5rem;
+  .readout.glitch { animation: glitch .35s steps(2) 1; }
+  @keyframes glitch {
+    0%   { transform: translate(0); text-shadow: -3px 0 var(--over), 3px 0 var(--back); }
+    25%  { transform: translate(-3px, 1px) skewX(8deg); }
+    50%  { transform: translate(3px, -1px) skewX(-8deg); text-shadow: 3px 0 var(--over), -3px 0 #4cc9ff; }
+    100% { transform: translate(0); }
   }
-  .buttons {
-    display: flex;
-    gap: 0.75rem;
+  .verdict { font-size: 1.05rem; color: var(--muted); margin: .3rem 0; }
+  .counts { font-size: .95rem; color: var(--muted); margin-bottom: 1.8rem; }
+
+  .mine {
+    transform-origin: 150px 150px;
+    transition: transform .5s cubic-bezier(.34,1.56,.64,1), opacity .3s;
+    filter: drop-shadow(0 0 4px #fff);
+    cursor: grab;
   }
-  button {
-    flex: 1;
-    padding: 0.85rem 0.5rem;
-    border-radius: 12px;
-    border: 2px solid transparent;
-    font-size: 0.95rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: transform 0.1s ease, opacity 0.2s ease;
-    color: white;
+  .mine.unvoted { opacity: .6; animation: beckon 1.4s ease-in-out infinite; }
+  @keyframes beckon { 50% { opacity: 1; } }
+  .mine.dragging, .mine.dragging .mine-text { transition: none; cursor: grabbing; }
+  .mine.dragging { opacity: 1; animation: none; }
+  /* counter-rotated in JS so "YOU" stays upright wherever the marker sits */
+  .mine-text {
+    fill: #fff;
+    font-size: 10px; font-weight: 900; letter-spacing: .08em;
+    text-anchor: middle; dominant-baseline: middle;
+    transform-box: fill-box; transform-origin: center;
+    transition: transform .5s cubic-bezier(.34,1.56,.64,1);
   }
-  button:active { transform: scale(0.97); }
-  button.over-btn { background: var(--over); }
-  button.back-btn { background: var(--back); }
-  button:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-    transform: none;
+  .status { margin-top: .4rem; font-size: 1rem; color: var(--text); min-height: 1.2em; }
+
+  .shake { animation: shake .12s linear infinite; }
+  @keyframes shake {
+    0% { transform: translate(0,0) rotate(0); }
+    25% { transform: translate(var(--sx), calc(var(--sx) * -1)) rotate(-.4deg); }
+    50% { transform: translate(calc(var(--sx) * -1), var(--sx)) rotate(.4deg); }
+    75% { transform: translate(var(--sx), var(--sx)) rotate(0); }
   }
-  button.picked { border-color: var(--text); }
-  .status {
-    margin-top: 0.9rem;
-    font-size: 0.75rem;
-    color: var(--muted);
-    min-height: 1em;
+  .flash {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+    background: radial-gradient(circle, var(--mood), transparent 70%);
+    opacity: 0;
   }
+  .flash.go { animation: flash .7s ease-out; }
+  @keyframes flash { 0% { opacity: .8; } 100% { opacity: 0; } }
 </style>
 
-<div class="card">
-  <h1>Today's mood</h1>
-  <div class="sub">resets daily &middot; one vote per person</div>
+<canvas id="fx"></canvas>
+<div class="aurora"></div>
+<div class="flash" id="flash"></div>
 
-  <div class="gauge-wrap">
-    <svg viewBox="0 0 300 170" width="100%">
-      <defs>
-        <linearGradient id="arc" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#e5484d" />
-          <stop offset="50%" stop-color="#e5c53c" />
-          <stop offset="100%" stop-color="#30a46c" />
-        </linearGradient>
-      </defs>
-      <path d="M 20 150 A 130 130 0 0 1 280 150" fill="none"
-            stroke="url(#arc)" stroke-width="18" stroke-linecap="round" />
-      <g id="needle" class="needle">
-        <line x1="150" y1="150" x2="150" y2="34" stroke="var(--text, #e8eaed)" stroke-width="4" stroke-linecap="round" />
-        <circle cx="150" cy="150" r="9" fill="var(--text, #e8eaed)" />
-      </g>
-    </svg>
-  </div>
+<div class="stage">
+<div class="card" id="card">
+  <h1>Today's mood</h1>
+  <div class="sub">resets daily &middot; one vote per person &middot; drag the needle to vote</div>
+
+  <svg id="gauge" viewBox="0 0 300 170" width="100%">
+    <defs>
+      <linearGradient id="arc" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#ff3b5c" />
+        <stop offset="50%" stop-color="#ffd23c" />
+        <stop offset="100%" stop-color="#2bdc8a" />
+      </linearGradient>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="3" result="b" />
+        <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+    </defs>
+    <path class="arc-glow" d="M 20 150 A 130 130 0 0 1 280 150" fill="none"
+          stroke="url(#arc)" stroke-width="26" stroke-linecap="round" />
+    <path d="M 20 150 A 130 130 0 0 1 280 150" fill="none"
+          stroke="url(#arc)" stroke-width="18" stroke-linecap="round" />
+    <path id="dash" d="M 20 150 A 130 130 0 0 1 280 150" fill="none"
+          stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-dasharray="2 10" />
+    <g id="scale" class="scale"></g>
+    <g id="mine" class="mine unvoted">
+      <circle cx="150" cy="2" r="18" fill="transparent" /><!-- bigger grab area -->
+      <path d="M150 15 L143 2 L157 2 Z" fill="#fff" stroke="#000" stroke-width="1" />
+      <text id="mineText" class="mine-text" x="150" y="-6">YOU</text>
+    </g>
+    <g id="needle" class="needle" filter="url(#glow)">
+      <line x1="150" y1="150" x2="150" y2="30" stroke="var(--mood)" stroke-width="5" stroke-linecap="round" />
+      <line x1="150" y1="150" x2="150" y2="30" stroke="#fff" stroke-width="1.5" stroke-linecap="round" />
+      <circle cx="150" cy="30" r="4" fill="#fff" />
+      <circle cx="150" cy="150" r="12" fill="var(--mood)" />
+      <circle cx="150" cy="150" r="5" fill="#fff" />
+    </g>
+  </svg>
   <div class="labels">
     <span class="over">IT'S SO OVER</span>
     <span class="back">WE'RE SO BACK</span>
   </div>
 
+  <div class="readout" id="readout">&mdash;</div>
   <div class="verdict" id="verdict">&mdash;</div>
   <div class="counts" id="counts">loading&hellip;</div>
 
-  <div class="buttons">
-    <button class="over-btn" id="overBtn">IT'S SO OVER</button>
-    <button class="back-btn" id="backBtn">WE'RE SO BACK</button>
-  </div>
   <div class="status" id="status"></div>
+</div>
 </div>
 
 <script>
-  const needle = document.getElementById('needle');
-  const verdict = document.getElementById('verdict');
-  const counts = document.getElementById('counts');
-  const overBtn = document.getElementById('overBtn');
-  const backBtn = document.getElementById('backBtn');
-  const statusEl = document.getElementById('status');
+  const $ = (id) => document.getElementById(id);
+  const needle = $('needle'), gauge = $('gauge'), card = $('card');
+  const verdict = $('verdict'), counts = $('counts'), readout = $('readout');
+  const statusEl = $('status');
+  const root = document.documentElement;
 
-  function render(state) {
-    const total = state.over + state.back;
-    const ratio = total === 0 ? 0.5 : state.back / total;
-    const angle = (ratio - 0.5) * 180;
-    needle.style.transform = `rotate(${angle}deg)`;
-
-    let label;
-    if (total === 0) label = "no votes yet";
-    else if (ratio > 0.6) label = "we're so back";
-    else if (ratio < 0.4) label = "it's so over";
-    else label = "it is what it is";
-    verdict.textContent = label;
-
-    counts.textContent = `${state.over} for "so over" · ${state.back} for "so back" · ${total} total`;
-
-    if (state.voted) {
-      overBtn.disabled = true;
-      backBtn.disabled = true;
-      const picked = localStorage.getItem('mood_choice');
-      if (picked === 'over') overBtn.classList.add('picked');
-      if (picked === 'back') backBtn.classList.add('picked');
-      statusEl.textContent = "you've already logged today's mood — come back tomorrow";
-    } else {
-      statusEl.textContent = '';
+  // ---- Scale: ticks + labels. Angles: 0 = up, -90 = far left, +90 = far right.
+  const SCALE = [
+    [-90, "it's so over"], [-60, 'bruh'], [-30, 'cooked'], [0, 'it is what it is'],
+    [30, 'cooking'], [60, 'lowkey goated'], [90, "we're so back"],
+  ];
+  const labelEls = [];
+  (function buildScale() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const scale = $('scale');
+    const pos = (deg, r) => {
+      const t = deg * Math.PI / 180;
+      return [150 + r * Math.sin(t), 150 - r * Math.cos(t)];
+    };
+    for (let deg = -90; deg <= 90; deg += 15) {
+      const major = deg % 30 === 0;
+      const [x1, y1] = pos(deg, 119), [x2, y2] = pos(deg, major ? 107 : 113);
+      const l = document.createElementNS(NS, 'line');
+      Object.entries({ x1, y1, x2, y2, 'stroke-width': major ? 2 : 1 })
+        .forEach(([k, v]) => l.setAttribute(k, v));
+      scale.appendChild(l);
     }
+    for (const [deg, text] of SCALE.slice(1, -1)) {
+      const [x, y] = pos(deg, 95);
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', x); t.setAttribute('y', y);
+      t.textContent = text;
+      t.dataset.deg = deg;
+      scale.appendChild(t);
+      labelEls.push(t);
+    }
+  })();
+
+  // ---- The needle is an indicator only: it always shows the crowd average,
+  // and the mood FX follow it. Input is the YOU marker (setPick below).
+  const zoneFor = (a) => {
+    let best = SCALE[0];
+    for (const z of SCALE) if (Math.abs(z[0] - a) < Math.abs(best[0] - a)) best = z;
+    return best;
+  };
+  let lastHot = null;
+  function setHot(a) {
+    const zone = zoneFor(a);
+    if (zone === lastHot) return zone;
+    lastHot = zone;
+    labelEls.forEach((t) => t.classList.toggle('hot', +t.dataset.deg === zone[0]));
+    return zone;
+  }
+  let angle = 0;
+  function setAngle(a) {
+    angle = a;
+    needle.style.transform = `rotate(${a}deg)`;
+    root.style.setProperty('--hue', ((a + 90) / 180 * 145).toFixed(1));
+    if (!dragging) setHot(a);
+
+    // screen shake at the extremes
+    const ext = Math.max(0, Math.abs(a) - 70) / 20;
+    if (ext > 0) {
+      card.style.setProperty('--sx', (ext * 3).toFixed(2) + 'px');
+      card.classList.add('shake');
+    } else card.classList.remove('shake');
+  }
+
+  // ---- Server state: count, crowd mean (-1..1), and your own vote ("mine").
+  let lastState = null, crowdAngle = 0, lastVerdict = null;
+  function render(state) {
+    lastState = state;
+    crowdAngle = state.count ? state.mean * 90 : 0;
+    setAngle(crowdAngle);
+
+    // Big verdict = crowd average only; dragging never changes it.
+    const v = state.count ? zoneFor(crowdAngle)[1] : 'no votes yet';
+    if (v !== lastVerdict) {
+      lastVerdict = v;
+      readout.textContent = v;
+      readout.classList.remove('glitch'); void readout.offsetWidth; readout.classList.add('glitch');
+    }
+    verdict.textContent = state.count ? 'the crowd has spoken' : 'be the first to vote';
+    counts.textContent = state.count
+      ? `${state.count} vote${state.count === 1 ? '' : 's'} today · average ${state.mean >= 0 ? '+' : ''}${Math.round(state.mean * 100)}%`
+      : '0 votes today';
+
+    // YOU marker: your vote, or a pulsing "drag me" at the centre if you haven't voted
+    if (!dragging) {
+      const voted = state.mine !== null && state.mine !== undefined;
+      mineEl.classList.toggle('unvoted', !voted);
+      placeMarker(voted ? state.mine * 90 : 0);
+      statusEl.textContent = voted ? '' : 'drag the YOU marker to cast your vote';
+    }
+  }
+
+  function placeMarker(a) {
+    pick = a;
+    mineEl.style.transform = `rotate(${a}deg)`;
+    mineText.style.transform = `rotate(${-a}deg)`;
+  }
+  // Called on every drag move (round 2/3 FX hook into this for ticks + combos).
+  function setPick(a) {
+    placeMarker(a);
+    const zone = setHot(a);
+    statusEl.textContent = `release to vote: "${zone[1]}"`;
   }
 
   async function load() {
@@ -176,22 +331,407 @@
     render(await res.json());
   }
 
-  async function vote(choice) {
-    overBtn.disabled = true;
-    backBtn.disabled = true;
+  async function vote(value) {
     const res = await fetch('/api/vote', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ choice }),
+      body: JSON.stringify({ value }),
     });
     const state = await res.json();
-    if (!state.error) localStorage.setItem('mood_choice', choice);
-    render(state);
+    if (!state.error && !state.unchanged) {
+      const [x, y] = markerXY();
+      burst(x, y, value >= 0 ? 'back' : 'over');
+      const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    }
+    render(state); // swings the needle back to the (new) crowd average
   }
 
-  overBtn.addEventListener('click', () => vote('over'));
-  backBtn.addEventListener('click', () => vote('back'));
+  // ---- Voting = dragging the YOU marker along the arc; release to submit.
+  let dragging = false, pick = 0;
+  const mineEl = $('mine'), mineText = $('mineText');
+  const markerXY = () => {
+    const r = mineEl.querySelector('path').getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  };
+  function angleFromEvent(e) {
+    const pt = gauge.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(gauge.getScreenCTM().inverse());
+    const deg = Math.atan2(p.x - 150, -(p.y - 150)) * 180 / Math.PI;
+    return Math.max(-90, Math.min(90, deg));
+  }
+  mineEl.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    mineEl.classList.add('dragging');
+    mineEl.classList.remove('unvoted');
+    gauge.setPointerCapture(e.pointerId);
+    lastHot = null;
+    setPick(pick);
+    e.preventDefault();
+  });
+  gauge.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const prev = pick;
+    setPick(angleFromEvent(e));
+    // sparks off the marker when moving fast
+    if (Math.abs(pick - prev) > 1.5) {
+      const [x, y] = markerXY();
+      sparks(x, y, 3);
+    }
+  });
+  function endDrag(e, submit) {
+    if (!dragging) return;
+    dragging = false;
+    mineEl.classList.remove('dragging');
+    gauge.releasePointerCapture(e.pointerId);
+    lastHot = null;
+    setHot(angle); // hot label returns to the crowd needle
+    if (submit) vote(+(pick / 90).toFixed(3));
+    else if (lastState) render(lastState);
+  }
+  gauge.addEventListener('pointerup', (e) => endDrag(e, true));
+  gauge.addEventListener('pointercancel', (e) => endDrag(e, false));
 
+  // 3D tilt of the card following the pointer
+  window.addEventListener('pointermove', (e) => {
+    if (dragging) return;
+    const rx = (e.clientY / innerHeight - .5) * -10;
+    const ry = (e.clientX / innerWidth - .5) * 12;
+    card.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+  });
+
+  // ---- Canvas FX: mood particles + confetti + sparks
+  const cv = $('fx'), ctx = cv.getContext('2d');
+  let W, H;
+  const resize = () => {
+    // Soft glowing particles don't need retina resolution; 1x is ~4x fewer pixels to fill.
+    const d = 1;
+    W = cv.width = innerWidth * d; H = cv.height = innerHeight * d;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.scale(d, d);
+  };
+  addEventListener('resize', resize); resize();
+
+  const ambient = Array.from({ length: 140 }, () => ({
+    x: Math.random() * innerWidth, y: Math.random() * innerHeight,
+    r: Math.random() * 2.2 + .4, s: Math.random() * .8 + .3, p: Math.random() * 6.28,
+  }));
+  let bits = [];
+
+  function burst(x, y, choice) {
+    const cols = choice === 'back'
+      ? ['#2bdc8a', '#7dffb8', '#ffd23c', '#ffffff', '#4cc9ff']
+      : ['#ff3b5c', '#ff8a5c', '#b46bff', '#ffffff', '#ffd23c'];
+    for (let i = 0; i < 220; i++) {
+      const a = Math.random() * Math.PI * 2, v = Math.random() * 11 + 3;
+      bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6, life: 1,
+        c: cols[i % cols.length], w: Math.random() * 6 + 3, rot: Math.random() * 6, vr: Math.random() * .4 - .2, conf: true });
+    }
+  }
+  function sparks(x, y, n) {
+    for (let i = 0; i < n; i++) {
+      bits.push({ x, y, vx: Math.random() * 4 - 2, vy: Math.random() * 4 - 3, life: 1,
+        c: `hsl(${(angle + 90) / 180 * 145}, 95%, 58%)`, w: 2.5, conf: false });
+    }
+  }
+
+  let t = 0;
+  (function frame() {
+    t += 1;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    const mood = angle / 90;                 // -1 (over) .. +1 (back)
+    const hue = (angle + 90) / 180 * 145;
+    const speed = 1 + Math.abs(mood) * 2.5;
+
+    // ambient: gloomy rain when it's over, rising embers when we're back
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of ambient) {
+      p.y -= p.s * speed * (mood >= 0 ? 1 : -1.6) * (Math.abs(mood) < .1 ? .3 : 1);
+      p.x += Math.sin(t * .02 + p.p) * .4 * (mood >= 0 ? 1 : .2);
+      if (p.y < -10) p.y = innerHeight + 10;
+      if (p.y > innerHeight + 10) p.y = -10;
+      const a = .35 + .35 * Math.sin(t * .05 + p.p);
+      ctx.fillStyle = `hsla(${hue + Math.sin(p.p) * 25}, 95%, 60%, ${a})`;
+      if (mood < -.2) {
+        ctx.fillRect(p.x, p.y, 1.2, p.r * 6);
+      } else {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + Math.max(0, mood)), 0, 6.28); ctx.fill();
+      }
+    }
+
+    // confetti + sparks
+    ctx.globalCompositeOperation = 'source-over';
+    bits = bits.filter((b) => b.life > 0);
+    for (const b of bits) {
+      b.x += b.vx; b.y += b.vy;
+      b.vy += b.conf ? .25 : .12; b.vx *= .985;
+      b.life -= b.conf ? .008 : .03;
+      ctx.globalAlpha = Math.max(0, b.life);
+      ctx.fillStyle = b.c;
+      if (b.conf) {
+        b.rot += b.vr;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+        ctx.fillRect(-b.w / 2, -b.w / 4, b.w, b.w / 2 * Math.abs(Math.sin(b.rot * 3)) + 1);
+        ctx.restore();
+      } else {
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.w, 0, 6.28); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  })();
+
+  setAngle(0);
   load();
-  setInterval(load, 4000);
+
+  // Live updates pushed by the server (Server-Sent Events). The stream only
+  // carries public counts, so merge them into our last full state (which has
+  // our own choice). A new date means the daily reset happened: refetch all.
+  const events = new EventSource('/api/events');
+  events.onmessage = (e) => {
+    const counts = JSON.parse(e.data);
+    if (!lastState || counts.date !== lastState.date) return load();
+    render({ ...lastState, ...counts });
+  };
+  events.onopen = () => load(); // resync after any reconnect
+</script>
+
+<!-- ===== Round 2: even crazier ===== -->
+<canvas id="fx2" style="position:fixed;inset:0;width:100%;height:100%;z-index:4;pointer-events:none"></canvas>
+<style>
+  h1 { background: none !important; }
+  h1 span { display: inline-block; animation: wave 1.6s ease-in-out infinite; }
+  @keyframes wave { 50% { transform: translateY(-6px) scale(1.2) rotate(-4deg); } }
+  /* opacity is GPU-cheap; filters on full-screen / animated layers were not */
+  .aurora { transition: opacity .6s; }
+  body.doom .aurora { opacity: .25; }
+  body.doom .readout { animation: glitch .3s steps(2) infinite; }
+  body.hype .card::before { animation-duration: .7s; }
+  body.hype .readout { animation: throb .4s ease-in-out infinite alternate; }
+  @keyframes huerot { to { filter: hue-rotate(360deg); } }
+  @keyframes throb { to { transform: scale(1.18) rotate(-2deg); } }
+</style>
+<script>
+(() => {
+  const c2 = document.getElementById('fx2'), g = c2.getContext('2d');
+  const fit = () => {
+    const d = Math.min(devicePixelRatio || 1, 1.5);
+    c2.width = innerWidth * d; c2.height = innerHeight * d;
+    g.setTransform(d, 0, 0, d, 0, 0);
+  };
+  addEventListener('resize', fit); fit();
+  const moodHue = () => (angle + 90) / 180 * 145;
+
+  // Rainbow wavy title
+  const h = document.querySelector('h1');
+  h.innerHTML = [...h.textContent].map((ch, i) =>
+    `<span style="animation-delay:${i * .07}s;color:hsl(${i * 28},95%,65%);text-shadow:0 0 10px hsl(${i * 28},95%,55%)">${ch === ' ' ? '&nbsp;' : ch}</span>`
+  ).join('');
+
+  // Synth blips (only audible after a click/drag, per browser autoplay rules)
+  let ac;
+  const beep = (f, d = .06, type = 'square', vol = .04) => {
+    try {
+      ac = ac || new AudioContext();
+      const o = ac.createOscillator(), v = ac.createGain();
+      o.type = type; o.frequency.value = f;
+      v.gain.setValueAtTime(vol, ac.currentTime);
+      v.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+      o.connect(v).connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + d);
+    } catch {}
+  };
+
+  // Rising pitch tick each time the needle crosses a 15° tick
+  const origSetPick = setPick;
+  let tick = null;
+  setPick = (a) => {
+    origSetPick(a);
+    const z = Math.round(a / 15);
+    if (z !== tick) { if (tick !== null && dragging) beep(440 * Math.pow(2, z / 12), .05); tick = z; }
+  };
+
+  const fx = [];
+  const firework = () => {
+    const x = Math.random() * innerWidth, y = Math.random() * innerHeight * .5 + 40, hue = Math.random() * 360;
+    for (let i = 0; i < 80; i++) {
+      const a = i / 80 * 6.283, v = 2 + Math.random() * 3;
+      fx.push({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, h: hue + Math.random() * 40 });
+    }
+    beep(90 + Math.random() * 60, .25, 'sawtooth', .025);
+  };
+  let strobe = 0;
+  const bolt = () => {
+    let x = Math.random() * innerWidth, y = 0;
+    const pts = [[x, y]];
+    while (y < innerHeight) { y += 20 + Math.random() * 40; x += Math.random() * 90 - 45; pts.push([x, y]); }
+    fx.push({ k: 'bolt', pts, life: 1 });
+    strobe = 1;
+    beep(45, .5, 'sawtooth', .07);
+  };
+
+  // Votes now also launch a fireworks barrage
+  const origBurst = burst;
+  burst = (...args) => { origBurst(...args); for (let i = 0; i < 8; i++) setTimeout(firework, i * 140); };
+
+  // Click shockwaves + cursor comet trail
+  addEventListener('pointerdown', (e) => {
+    for (let k = 0; k < 3; k++) fx.push({ k: 'ring', x: e.clientX, y: e.clientY, r: -k * 25, life: 1 });
+    beep(220, .12, 'triangle', .05);
+  });
+  addEventListener('pointermove', (e) => fx.push({ k: 'trail', x: e.clientX, y: e.clientY, life: 1, h: moodHue() }));
+
+  let t = 0, wasHype = false, wasDoom = false;
+  (function loop() {
+    t++;
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    const hype = angle > 82, doom = angle < -82;
+    if (hype !== wasHype) document.body.classList.toggle('hype', (wasHype = hype));
+    if (doom !== wasDoom) document.body.classList.toggle('doom', (wasDoom = doom));
+    if (hype && t % 22 === 0) firework();    // pin it at "so back": fireworks show
+    if (doom && Math.random() < .02) bolt(); // pin it at "so over": thunderstorm
+
+    if (strobe > 0) {
+      g.fillStyle = `rgba(200,220,255,${strobe * .35})`;
+      g.fillRect(0, 0, innerWidth, innerHeight);
+      strobe -= .08;
+    }
+    g.globalCompositeOperation = 'lighter';
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i];
+      // Drop dead effects *before* drawing: a negative arc radius throws and kills this loop.
+      if (f.life <= 0) { fx.splice(i, 1); continue; }
+      if (f.k === 'ring') {
+        f.r += 6; f.life -= .025;
+        if (f.r > 0) {
+          g.strokeStyle = `hsla(${moodHue()},95%,65%,${f.life})`;
+          g.lineWidth = 4 * f.life;
+          g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.stroke();
+        }
+      } else if (f.k === 'trail') {
+        f.life -= .05;
+        g.fillStyle = `hsla(${f.h},100%,65%,${f.life * .6})`;
+        g.beginPath(); g.arc(f.x, f.y, Math.max(0, 12 * f.life), 0, 6.283); g.fill();
+      } else if (f.k === 'spark') {
+        f.x += f.vx; f.y += f.vy; f.vy += .05; f.vx *= .98; f.vy *= .98; f.life -= .014;
+        g.fillStyle = `hsla(${f.h},100%,65%,${f.life})`;
+        g.fillRect(f.x, f.y, 2.5, 2.5);
+      } else if (f.k === 'bolt') {
+        f.life -= .06;
+        g.strokeStyle = `rgba(190,210,255,${f.life})`;
+        g.lineWidth = 3; g.shadowBlur = 20; g.shadowColor = '#9cf';
+        g.beginPath(); f.pts.forEach(([x, y], j) => j ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+        g.shadowBlur = 0;
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+
+<!-- ===== Round 3: MOAR ===== -->
+<div id="marquee"><div></div><div></div><div></div><div></div><div></div></div>
+<div id="combo"></div>
+<style>
+  #marquee {
+    position: fixed; inset: -40%; z-index: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: center; gap: 3vh;
+    transform: rotate(-12deg); opacity: .06;
+    font: 900 10vh/1 -apple-system, "Segoe UI", sans-serif;
+    /* fixed colour: recolouring these huge text layers on every drag move was a big repaint */
+    white-space: nowrap; color: #fff; text-transform: uppercase;
+  }
+  #marquee div { animation: slide 22s linear infinite; will-change: transform; }
+  #marquee div:nth-child(even) { animation-direction: reverse; animation-duration: 17s; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  #combo {
+    position: fixed; top: 7vh; left: 50%; z-index: 6; pointer-events: none;
+    transform: translateX(-50%);
+    font: 900 3.2rem/1 -apple-system, "Segoe UI", sans-serif; font-style: italic;
+    color: #fff; text-shadow: 0 0 20px var(--mood), 0 0 60px var(--mood), 4px 4px 0 #000;
+    opacity: 0; transition: opacity .4s;
+  }
+  #combo.on { opacity: 1; }
+  #combo.pop { animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: translateX(-50%) scale(1.8) rotate(-8deg); } }
+</style>
+<script>
+(() => {
+  const g = document.getElementById('fx2').getContext('2d');
+  const rows = [...document.querySelectorAll('#marquee div')];
+  const comboEl = document.getElementById('combo');
+
+  // Giant scrolling mood text behind everything
+  let shown = '';
+  const syncMarquee = () => {
+    const txt = readout.textContent;
+    if (txt === shown) return;
+    shown = txt;
+    const line = (txt + '  ✦  ').repeat(5);
+    rows.forEach((r) => (r.textContent = line + line));
+  };
+
+  // Emoji rain, getting heavier the further the needle goes
+  const EMO = { over: ['💀', '😭', '📉', '🪦', '🥀', '☠️'], back: ['🔥', '🚀', '📈', '💎', '🎉', '🤑'] };
+  const rain = [];
+  // Pre-render each emoji once to a small bitmap; drawImage is far cheaper than fillText per frame.
+  const sprite = {};
+  for (const e of [...EMO.over, ...EMO.back]) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    x.font = '52px serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(e, 32, 36);
+    sprite[e] = c;
+  }
+
+  // Combo meter: wiggle the needle back and forth fast
+  let lastA = angle, dir = 0, combo = 0, lastFlip = 0, hideT;
+  const prevSetPick = setPick;
+  setPick = (a) => {
+    prevSetPick(a);
+    if (!dragging) return;
+    const d = Math.sign(a - lastA);
+    if (d && Math.abs(a - lastA) > .5) {
+      if (dir && d !== dir) {
+        const now = performance.now();
+        combo = now - lastFlip < 700 ? combo + 1 : 1;
+        lastFlip = now;
+        if (combo >= 3) {
+          comboEl.textContent = combo >= 12 ? `UNHINGED ×${combo}` : combo >= 7 ? `FERAL ×${combo}` : `COMBO ×${combo}`;
+          comboEl.classList.add('on');
+          comboEl.classList.remove('pop'); void comboEl.offsetWidth; comboEl.classList.add('pop');
+          clearTimeout(hideT);
+          hideT = setTimeout(() => comboEl.classList.remove('on'), 1200);
+          if (combo % 5 === 0) burst(innerWidth / 2, innerHeight / 2, a > 0 ? 'back' : 'over');
+        }
+      }
+      dir = d;
+    }
+    lastA = a;
+  };
+
+  (function loop() {
+    syncMarquee();
+    const m = Math.abs(angle) / 90;
+    if (m > .4 && rain.length < 90 && Math.random() < m * .5) {
+      const set = angle > 0 ? EMO.back : EMO.over;
+      rain.push({
+        x: Math.random() * innerWidth, y: -40, v: 2 + Math.random() * 4 * m,
+        r: 0, vr: Math.random() * .1 - .05, s: 18 + Math.random() * 26,
+        e: set[(Math.random() * set.length) | 0],
+      });
+    }
+    for (let i = rain.length - 1; i >= 0; i--) {
+      const p = rain[i];
+      p.y += p.v; p.r += p.vr;
+      const cos = Math.cos(p.r), sin = Math.sin(p.r), d = Math.min(devicePixelRatio || 1, 1.5);
+      g.setTransform(cos * d, sin * d, -sin * d, cos * d, p.x * d, p.y * d);
+      g.drawImage(sprite[p.e], -p.s / 2, -p.s / 2, p.s, p.s);
+      if (p.y > innerHeight + 50) rain.splice(i, 1);
+    }
+    g.setTransform(Math.min(devicePixelRatio || 1, 1.5), 0, 0, Math.min(devicePixelRatio || 1, 1.5), 0, 0);
+    requestAnimationFrame(loop);
+  })();
+})();
 </script>

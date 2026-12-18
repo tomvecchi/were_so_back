@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Stateful "it's so over / we're so back" mood gauge.
 
-Single-file server, stdlib only. Vote counts persist to data.json and
-reset automatically at the start of each new day (server-local date).
-Each browser gets a session cookie and may vote once per day.
+Single-file server, stdlib only. Votes persist to data.json and reset
+automatically at the start of each new day (server-local date).
+Each browser gets a session cookie and holds one vote per day: a position
+on the gauge in [-1, 1], which it can change. The verdict is the mean.
 """
 import json
+import math
 import os
 import secrets
 import threading
@@ -19,9 +21,38 @@ PORT = int(os.environ.get("PORT", 8000))
 
 _lock = threading.Lock()
 
+# Bumped on every vote; /api/events streams wait on this to push live updates.
+_version = 0
+_changed = threading.Condition()
+HEARTBEAT_SECS = 15
+
+
+def _notify():
+    global _version
+    with _changed:
+        _version += 1
+        _changed.notify_all()
+
 
 def _fresh_state():
-    return {"date": date.today().isoformat(), "over": 0, "back": 0, "voters": []}
+    # voters maps session id -> vote position in [-1, 1]
+    # (-1 = "it's so over", +1 = "we're so back"); the verdict is their mean.
+    return {"date": date.today().isoformat(), "voters": {}}
+
+
+def _migrate(voters):
+    """Convert older formats (list of ids / "over"|"back" choices) to positions."""
+    if not isinstance(voters, dict):
+        return {}  # oldest format recorded no choice at all
+    out = {}
+    for sid, v in voters.items():
+        if v == "over":
+            out[sid] = -1.0
+        elif v == "back":
+            out[sid] = 1.0
+        elif isinstance(v, (int, float)):
+            out[sid] = float(v)
+    return out
 
 
 def _load():
@@ -34,7 +65,17 @@ def _load():
         return _fresh_state()
     if data.get("date") != date.today().isoformat():
         return _fresh_state()
-    return data
+    return {"date": data["date"], "voters": _migrate(data.get("voters"))}
+
+
+def _counts(data):
+    votes = list(data["voters"].values())
+    mean = sum(votes) / len(votes) if votes else None
+    return {"count": len(votes), "mean": mean, "date": data["date"]}
+
+
+def _public(data, sid, **extra):
+    return {**_counts(data), "mine": data["voters"].get(sid), **extra}
 
 
 def _save(data):
@@ -48,44 +89,35 @@ def get_state(sid):
     with _lock:
         data = _load()
         _save(data)
-        return {
-            "over": data["over"],
-            "back": data["back"],
-            "voted": sid in data["voters"],
-            "date": data["date"],
-        }
+        return _public(data, sid)
 
 
-def cast_vote(sid, choice):
+def cast_vote(sid, value):
+    """Record or change this session's vote (a position in [-1, 1]) for today."""
     with _lock:
         data = _load()
-        if sid in data["voters"]:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
             _save(data)
-            return {
-                "over": data["over"],
-                "back": data["back"],
-                "voted": True,
-                "date": data["date"],
-                "error": "already_voted",
-            }
-        if choice not in ("over", "back"):
+            return _public(data, sid, error="bad_value")
+        value = round(max(-1.0, min(1.0, float(value))), 3)
+        if data["voters"].get(sid) == value:
             _save(data)
-            return {
-                "over": data["over"],
-                "back": data["back"],
-                "voted": False,
-                "date": data["date"],
-                "error": "bad_choice",
-            }
-        data[choice] += 1
-        data["voters"].append(sid)
+            return _public(data, sid, unchanged=True)
+        data["voters"][sid] = value
         _save(data)
-        return {
-            "over": data["over"],
-            "back": data["back"],
-            "voted": True,
-            "date": data["date"],
-        }
+        result = _public(data, sid)
+    _notify()
+    return result
+
+
+def public_counts():
+    with _lock:
+        data = _load()
+    return _counts(data)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
             sid, new_cookie = self._get_sid()
             state = get_state(sid)
             self._send_json(state, sid, new_cookie)
+        elif self.path == "/api/events":
+            self._stream_events()
         else:
             self.send_response(404)
             self.end_headers()
@@ -141,12 +175,35 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(raw or b"{}")
             except json.JSONDecodeError:
                 payload = {}
-            choice = payload.get("choice")
-            result = cast_vote(sid, choice)
+            value = payload.get("value") if isinstance(payload, dict) else None
+            result = cast_vote(sid, value)
             self._send_json(result, sid, new_cookie)
         else:
             self.send_response(404)
             self.end_headers()
+
+    def _stream_events(self):
+        """Server-Sent Events: push public counts whenever anyone votes.
+
+        Also sends the counts every HEARTBEAT_SECS so idle connections stay
+        alive and clients notice the daily reset.
+        """
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        seen = None
+        try:
+            while True:
+                with _changed:
+                    if seen == _version:
+                        _changed.wait(timeout=HEARTBEAT_SECS)
+                    seen = _version
+                msg = json.dumps(public_counts())
+                self.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass  # client went away
 
     def log_message(self, fmt, *args):
         pass
